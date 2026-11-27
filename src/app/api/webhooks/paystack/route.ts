@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isValidWebhookSignature } from '@/lib/paystack';
 import { settleDeposit } from '@/lib/deposits';
+import { handleTransferEvent } from '@/lib/withdrawals';
 
 export async function POST(request: Request) {
   const raw = await request.text(); // signature is computed over the exact raw body
@@ -9,7 +10,7 @@ export async function POST(request: Request) {
     return new NextResponse('invalid signature', { status: 401 });
   }
 
-  let event: { event?: string; data?: { id?: number; reference?: string } };
+  let event: { event?: string; data?: { id?: number; reference?: string; transfer_code?: string } };
   try {
     event = JSON.parse(raw);
   } catch {
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
   try {
     if (event.event === 'charge.success' && event.data?.reference) {
       await settleDeposit(event.data.reference);
+    } else if (event.event?.startsWith('transfer.') && event.data?.reference) {
+      // success / failed / reversed: re-verify with Paystack, never act on the payload's own status
+      await handleTransferEvent(event.event, event.data.reference);
     }
   } catch (e) {
     error = e instanceof Error ? e.message : 'unknown error';

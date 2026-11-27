@@ -9,7 +9,7 @@ import { listTermiiSenderIds } from '@/lib/purchases/adapters/termii';
 import { back } from '../_lib';
 
 // Which providers can serve each service. Inlomax electricity is not verified yet; VTpass has no betting funding.
-export const SERVICE_PROVIDERS: Record<string, string[]> = {
+const SERVICE_PROVIDERS: Record<string, string[]> = {
   airtime: ['vtpass', 'inlomax', 'vtung'], data: ['vtpass', 'inlomax', 'vtung'],
   electricity: ['vtpass', 'vtung'], betting: ['vtung'], bulk_sms: ['termii'],
 };

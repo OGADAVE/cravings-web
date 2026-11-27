@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { depositLimits } from '@/lib/env';
@@ -36,6 +37,8 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
           {formatNGN(Number(ngn?.balance ?? 0) - Number(ngn?.locked_balance ?? 0))}
         </p>
       </section>
+
+      <p style={{ marginTop: '1rem' }}><Link className="btn-ghost" href="/dashboard/wallet/withdraw">Withdraw to your bank</Link></p>
 
       <h2>Add money</h2>
       <p className="muted">Pay with card, bank transfer or USSD through Paystack.</p>

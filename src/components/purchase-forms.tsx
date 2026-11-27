@@ -25,7 +25,8 @@ function NetworkChoice({ networks, value, onChange }: { networks: Network[]; val
   );
 }
 
-export function StatusTracker({ order, summary, onDone }: { order: Order; summary: string; onDone: () => void }) {
+export function StatusTracker({ order, summary, onDone, endpoint, doneLabel = 'Make another purchase' }: { order: Order; summary: string; onDone: () => void; endpoint?: (id: string) => string; doneLabel?: string }) {
+  const statusUrl = endpoint ? endpoint(order.id) : `/api/purchases/${order.id}`;
   const [info, setInfo] = useState<Order>(order);
   const [copied, setCopied] = useState(false);
   const status = info.status;
@@ -38,7 +39,7 @@ export function StatusTracker({ order, summary, onDone }: { order: Order; summar
       if (stopped) return;
       tries += 1;
       try {
-        const res = await fetch(`/api/purchases/${order.id}`, { cache: 'no-store' });
+        const res = await fetch(statusUrl, { cache: 'no-store' });
         if (res.ok) {
           const json = (await res.json()) as Order;
           if (json.status !== 'processing') { setInfo(json); return; }
@@ -48,13 +49,13 @@ export function StatusTracker({ order, summary, onDone }: { order: Order; summar
     };
     const t = setTimeout(tick, 2500);
     return () => { stopped = true; clearTimeout(t); };
-  }, [order.id, status]);
+  }, [statusUrl, status]);
 
   // A delivered electricity order may arrive without its token in the first reply; fetch it once.
   useEffect(() => {
     if (status !== 'delivered' || info.token !== undefined) return;
-    fetch(`/api/purchases/${order.id}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => setInfo(j)).catch(() => null);
-  }, [status, info.token, order.id]);
+    fetch(statusUrl, { cache: 'no-store' }).then((r) => r.json()).then((j) => setInfo(j)).catch(() => null);
+  }, [status, info.token, statusUrl]);
 
   const copy = {
     processing: { cls: 'banner', title: 'Processing your order', text: `${summary} This can take a minute. You can leave this page; we'll notify you when it's done.` },
@@ -76,7 +77,7 @@ export function StatusTracker({ order, summary, onDone }: { order: Order; summar
         </div>
       )}
       <div className="status-actions">
-        {status !== 'processing' && <button className="btn" onClick={onDone}>Make another purchase</button>}
+        {status !== 'processing' && <button className="btn" onClick={onDone}>{doneLabel}</button>}
         <Link className="btn-ghost" href="/dashboard/transactions">View history</Link>
       </div>
     </div>

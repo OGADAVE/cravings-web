@@ -8,8 +8,8 @@ import { requireEnv } from '@/lib/env';
  */
 export type Verified = {
   userId: string;
-  service: 'electricity' | 'betting';
-  scope: string;            // disco code or operator code
+  service: 'electricity' | 'betting' | 'withdrawal';
+  scope: string;            // disco code, operator code or bank code
   variant: string;          // meter type or ''
   account: string;          // meter number or account id
   customerName: string;

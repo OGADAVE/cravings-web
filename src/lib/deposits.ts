@@ -61,6 +61,12 @@ export async function settleDeposit(reference: string): Promise<SettleResult> {
       title: 'Wallet funded',
       body: `Your wallet was credited with ₦${Number(dep.amount).toLocaleString('en-NG')}.`,
     });
+    try {
+      const ref = await db.rpc('pay_referral_bonus', { p_user: dep.user_id, p_deposit: dep.id });
+      if (ref.error) console.error('referral bonus check failed (deposit unaffected)', ref.error.message);
+    } catch (e) {
+      console.error('referral bonus check failed (deposit unaffected)', e);
+    }
     return 'success';
   }
 

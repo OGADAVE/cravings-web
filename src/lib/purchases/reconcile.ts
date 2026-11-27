@@ -2,6 +2,7 @@ import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getAdapter } from './adapters';
 import { claimOrder, driveOrder, recordHealth, releaseOrder, settleSuccess } from './orchestrator';
+import { reconcileWithdrawalsDue } from '@/lib/withdrawals';
 
 const db = () => createAdminClient();
 const MAX_UNKNOWN_MIN = Number(process.env.PURCHASE_MAX_UNKNOWN_MIN ?? 30);
@@ -113,5 +114,6 @@ export async function reconcileDue(limit = 25) {
     if (!(await claimOrder(o.id, 120))) continue;
     try { await driveOrder(o.id); } catch (e) { console.error('drive stuck order', o.id, e); } finally { await releaseOrder(o.id); }
   }
-  return { checked: due?.length ?? 0, results };
+  const withdrawals = await reconcileWithdrawalsDue(limit).catch((e) => { console.error('withdrawal reconcile', e); return null; });
+  return { checked: due?.length ?? 0, results, withdrawals };
 }

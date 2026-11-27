@@ -6,7 +6,7 @@ Next.js (App Router, TypeScript) + Supabase + Paystack. Shares the `cravingsApp`
 1. `npm install`
 2. Copy `.env.example` to `.env.local` and fill in the keys.
    `SUPABASE_SERVICE_ROLE_KEY` and `PAYSTACK_SECRET_KEY` are server-only. Never prefix them with `NEXT_PUBLIC_`.
-3. Database: run `…000002_security_hardening.sql`, `…000003_platform_tables.sql`, `…000004_multi_provider_routing.sql`, then `…000005_bills_and_sms.sql`
+3. Database: run `…000002_security_hardening.sql`, `…000003_platform_tables.sql`, `…000004_multi_provider_routing.sql`, then `…000005_bills_and_sms.sql`, then `…000006_crypto_and_admin.sql`, then `…000007_withdrawals_kyc_referrals.sql`
    in the Supabase SQL Editor, in that order. `…000001_baseline` is documentation only; do not run it on production.
 4. Paystack dashboard → Settings → API: set the webhook URL to `https://<your-domain>/api/webhooks/paystack`.
 5. `npm run dev`
@@ -60,3 +60,18 @@ $$);
 - **Bulk SMS**: Termii, up to 100 numbers per campaign. Termii cannot confirm an SMS by our reference, so an unclear answer holds the campaign for review instead of resending.
 - Setup: sync catalogues (Routing), enter provider discounts and the SMS provider cost (Pricing), set the customer SMS price and electricity/betting fee (Routing), approve sender names (Routing), then switch each service on.
 - Betting funding is regulated in Nigeria. Confirm with a lawyer that your business may offer it before you switch it on.
+
+## Crypto and admin tools
+- **Trading**: buy and sell are instant swaps inside the customer's wallet at a price locked on the server for 60 seconds (`execute_crypto_swap` moves both wallets, the order and the transaction in one database transaction).
+- **Pricing**: add an asset named `USDT` with manual NGN buy and sell rates first. Other coins are priced from Bybit's public spot price (or a manual USD price) times your USDT rate and margin. Sell must stay below buy; an asset that cannot produce a sane price cannot be switched on, and quotes are refused if the price feed is stale.
+- **Deposits and withdrawals** of real crypto are processed by an admin (Admin → Crypto → Deposits and withdrawals). Withdrawals debit the customer immediately; declining one returns it in full. A transaction hash can only back one deposit. There is no automatic on-chain detection or sending yet.
+- **Admin**: Users (search, suspend, audited wallet adjustments, identity review), Transactions (filters, provider attempts, re-check, re-verify Paystack), Reports (+CSV), Team (roles), Activity log, Crypto, Routing, Pricing, Held orders.
+- The crypto service itself is switched on under Admin → Routing... or from the Overview list.
+
+## Bank withdrawals, identity verification, referral bonuses
+- **Withdrawals** (Paystack Transfers) go only to a bank account in the customer's own name (name is looked up from the bank and matched to the profile). The wallet is debited in the same database transaction as the withdrawal record and the daily-limit check. A transfer is never sent twice: unclear answers (timeout, pending, OTP) are verified by reference. The customer is refunded only when Paystack reports failed, reversed or abandoned. If a transfer is reported paid after a refund, nothing moves and it is held under Admin → Withdrawals.
+  - Needs: a Paystack business account allowed to send transfers, a funded Paystack balance, **transfer OTP switched off**, and the webhook already configured for `charge.success` also receives `transfer.success`, `transfer.failed` and `transfer.reversed`. If Paystack IP whitelisting is on, Vercel requests are refused unless you have a static IP.
+  - Settings: Admin → Withdrawals (limits per verification tier, fee, minimum tier, name matching). Switched off until you enable it.
+- **Identity verification**: Tier 1 = government ID + selfie, Tier 2 = proof of address. Files go to the private `kyc-documents` bucket through the server (type is checked from the file's contents; photos are shrunk in the browser to fit Vercel's 4.5 MB request limit). Admins open documents through 2-minute signed links, and every viewing is logged. Approve or reject under Admin → Users → the customer.
+- **Referral bonuses**: set the rules under Admin → Referrals (off by default). The inviter earns a bonus when the invited customer makes a qualifying deposit within the window. Earnings sit in a separate "Referral earnings" balance the customer moves into their wallet. Paid at most once per invited customer; caps, suspended-inviter and tier checks apply; admins can pay or reject manually.
+- Reconciler: the same one-minute job also checks open withdrawals.

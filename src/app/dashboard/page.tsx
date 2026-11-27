@@ -2,82 +2,80 @@ import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { formatNGN, formatDate } from '@/lib/format';
+import { BalanceCard } from '@/components/balance-card';
+import { Icon } from '@/components/icons';
+import { SERVICE_LINKS } from '@/lib/services-nav';
+import { formatDate, formatNGN } from '@/lib/format';
 
-export const metadata = { title: 'Home' };
-
-const ROUTES: Record<string, string> = {
-  airtime: '/dashboard/airtime', data: '/dashboard/data', electricity: '/dashboard/electricity',
-  betting: '/dashboard/betting', bulk_sms: '/dashboard/sms',
-};
-
-const SERVICE_COPY: Record<string, string> = {
-  airtime: 'Top up any network',
-  data: 'Data bundles',
-  bulk_sms: 'Message many people at once',
-  electricity: 'Pay your meter',
-  betting: 'Fund your betting account',
-  crypto: 'Buy and sell',
-};
+export const metadata = { title: 'Dashboard' };
 
 export default async function DashboardPage() {
   const user = await requireUser();
   const supabase = await createClient();
 
   const [{ data: profile }, { data: wallets }, { data: txs }, { data: services }] = await Promise.all([
-    supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle(),
+    supabase.from('profiles').select('full_name, kyc_tier').eq('id', user.id).maybeSingle(),
     supabase.from('wallets').select('currency, balance').eq('user_id', user.id),
     supabase.from('transactions').select('id, type, status, amount, currency, created_at')
-      .order('created_at', { ascending: false }).limit(5),
-    createAdminClient().from('services').select('code, name, is_enabled').order('sort_order'),
+      .order('created_at', { ascending: false }).limit(6),
+    createAdminClient().from('services').select('code, is_enabled'),
   ]);
 
-  const ngn = Number(wallets?.find((w) => w.currency === 'NGN')?.balance ?? 0);
-  const firstName = profile?.full_name?.split(' ')[0];
+  const open = new Set((services ?? []).filter((s) => s.is_enabled).map((s) => s.code));
+  const name = profile?.full_name?.trim();
+  const list = (wallets ?? [])
+    .map((w) => ({ currency: w.currency as string, balance: Number(w.balance) }))
+    .sort((a, b) => (a.currency === 'NGN' ? -1 : b.currency === 'NGN' ? 1 : a.currency.localeCompare(b.currency)));
 
   return (
     <>
-      <h1>{firstName ? `Hi, ${firstName}` : 'Welcome'}</h1>
+      <div className="dash-head">
+        <h1>{name ? `Welcome, ${name}` : 'Welcome'}</h1>
+        <Link href="/dashboard/verification" className="tier">Tier {profile?.kyc_tier ?? 0}</Link>
+      </div>
 
-      <section className="balance" aria-label="Wallet balance">
-        <div className="balance-ring" aria-hidden="true" />
-        <p className="balance-label">Naira wallet</p>
-        <p className="balance-amount">{formatNGN(ngn)}</p>
-        <Link className="btn btn-sm" href="/dashboard/wallet">Add money</Link>
+      <div className="dash-grid">
+        <BalanceCard wallets={list} />
+        <section className="panel-soft" aria-label="Services">
+          <div className="tile-grid">
+            {SERVICE_LINKS.map((s) => open.has(s.code) ? (
+              <Link key={s.code} href={s.href} className="tile">
+                <span className="tile-icon"><Icon name={s.icon} /></span>{s.label}
+              </Link>
+            ) : (
+              <span key={s.code} className="tile tile-off" aria-disabled="true">
+                <span className="tile-icon"><Icon name={s.icon} /></span>{s.label}<span className="tile-soon">Coming soon</span>
+              </span>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <h2>Recent transactions</h2>
+      <section className="panel-soft">
+        {txs && txs.length > 0 ? (
+          <ul className="rows flush">
+            {txs.map((t) => (
+              <li key={t.id}>
+                <div>
+                  <p className="rows-title">{t.type.replace(/_/g, ' ')}</p>
+                  <p className="muted">{formatDate(t.created_at)}</p>
+                </div>
+                <div className="rows-end">
+                  <p>{t.currency === 'NGN' ? formatNGN(t.amount) : `${Number(t.amount).toLocaleString('en-US', { maximumFractionDigits: 8 })} ${t.currency}`}</p>
+                  <span className={`pill pill-${t.status}`}>{t.status}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="empty-panel">
+            <strong>No transactions yet</strong>
+            <span className="muted">Your transaction history will appear here</span>
+          </div>
+        )}
+        {txs && txs.length > 0 && <p className="panel-foot"><Link href="/dashboard/transactions">See all transactions</Link></p>}
       </section>
-
-      <h2>Services</h2>
-      <ul className="services">
-        {(services ?? []).map((s) => (
-          <li key={s.code}>
-            <span className="services-name">
-              {s.is_enabled && s.code in ROUTES ? <Link href={ROUTES[s.code]}>{s.name}</Link> : s.name}
-            </span>
-            <span className="services-note">{SERVICE_COPY[s.code]}</span>
-            <span className={`pill ${s.is_enabled ? 'pill-ok' : ''}`}>{s.is_enabled ? 'Open' : 'Coming soon'}</span>
-          </li>
-        ))}
-      </ul>
-
-      <h2>Recent activity</h2>
-      {txs && txs.length > 0 ? (
-        <ul className="rows">
-          {txs.map((t) => (
-            <li key={t.id}>
-              <div>
-                <p className="rows-title">{t.type.replace(/_/g, ' ')}</p>
-                <p className="muted">{formatDate(t.created_at)}</p>
-              </div>
-              <div className="rows-end">
-                <p>{formatNGN(t.amount)}</p>
-                <span className={`pill pill-${t.status}`}>{t.status}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="empty">Nothing yet. <Link href="/dashboard/wallet">Add money</Link> to get started.</p>
-      )}
     </>
   );
 }
