@@ -75,3 +75,6 @@ $$);
 - **Identity verification**: Tier 1 = government ID + selfie, Tier 2 = proof of address. Files go to the private `kyc-documents` bucket through the server (type is checked from the file's contents; photos are shrunk in the browser to fit Vercel's 4.5 MB request limit). Admins open documents through 2-minute signed links, and every viewing is logged. Approve or reject under Admin → Users → the customer.
 - **Referral bonuses**: set the rules under Admin → Referrals (off by default). The inviter earns a bonus when the invited customer makes a qualifying deposit within the window. Earnings sit in a separate "Referral earnings" balance the customer moves into their wallet. Paid at most once per invited customer; caps, suspended-inviter and tier checks apply; admins can pay or reject manually.
 - Reconciler: the same one-minute job also checks open withdrawals.
+
+## Admin → Setup
+A live readiness page: migrations, keys, webhooks, the background checker, every provider, every service, crypto, withdrawals and referrals, each marked Ready / Check / To do with a link to fix it. It also lists the addresses to paste into Paystack, VTU.ng, Inlomax and Supabase, and the SQL for the one-minute checker schedule.

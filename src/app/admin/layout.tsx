@@ -10,6 +10,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <Logo height={24} href="/admin" />
         <nav className="admin-nav" aria-label="Admin">
           <Link href="/admin">Overview</Link>
+          <Link href="/admin/setup">Setup</Link>
           <Link href="/admin/users">Users</Link>
           <Link href="/admin/transactions">Transactions</Link>
           <Link href="/admin/crypto">Crypto</Link>

@@ -115,5 +115,6 @@ export async function reconcileDue(limit = 25) {
     try { await driveOrder(o.id); } catch (e) { console.error('drive stuck order', o.id, e); } finally { await releaseOrder(o.id); }
   }
   const withdrawals = await reconcileWithdrawalsDue(limit).catch((e) => { console.error('withdrawal reconcile', e); return null; });
+  await d.from('app_settings').upsert({ key: 'reconciler', value: { at: new Date().toISOString(), checked: due?.length ?? 0 }, updated_at: new Date().toISOString() }, { onConflict: 'key' }).then(() => null, () => null);
   return { checked: due?.length ?? 0, results, withdrawals };
 }
