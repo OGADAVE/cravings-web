@@ -66,6 +66,9 @@ function txState(json: any): 'success' | 'failed' | 'processing' {
 
 export const vtpass: PurchaseAdapter = {
   code: 'vtpass',
+  label: 'VTpass',
+  supports: ['airtime', 'data', 'electricity'],
+  isConfigured: () => Boolean(process.env.VTPASS_API_KEY && process.env.VTPASS_SECRET_KEY && process.env.VTPASS_PUBLIC_KEY),
   newRequestRef: () => lagosStamp() + crypto.randomUUID().replace(/-/g, '').slice(0, 14),
 
   async submit(req: SubmitRequest): Promise<SubmitOutcome> {

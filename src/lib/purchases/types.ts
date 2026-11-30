@@ -1,6 +1,7 @@
 export type Network = 'mtn' | 'glo' | 'airtel' | '9mobile';
 export type PurchaseService = 'airtime' | 'data' | 'electricity' | 'betting' | 'bulk_sms';
-export type ProviderCode = 'vtpass' | 'inlomax' | 'vtung' | 'termii';
+/** A provider's code, as stored in the providers table. New providers do not need a change here. */
+export type ProviderCode = string;
 
 export const NETWORKS: Network[] = ['mtn', 'glo', 'airtel', '9mobile'];
 export const PURCHASE_SERVICES: PurchaseService[] = ['airtime', 'data', 'electricity', 'betting', 'bulk_sms'];
@@ -73,6 +74,14 @@ export type VerifyOutcome =
 
 export interface PurchaseAdapter {
   code: ProviderCode;
+  /** Name shown in the admin dashboard. */
+  label: string;
+  /** Which services this provider's API can fulfil. The admin can only attach it to these. */
+  supports: PurchaseService[];
+  /** True when the credentials this adapter needs are present in the environment. */
+  isConfigured(): boolean;
+  /** True if the provider can report sender-name approvals (bulk SMS). */
+  senderIdSync?: boolean;
   /** Unique reference for one attempt, in the format this provider expects. */
   newRequestRef(): string;
   submit(req: SubmitRequest): Promise<SubmitOutcome>;

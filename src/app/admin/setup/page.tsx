@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { getAdapter } from '@/lib/purchases/adapters';
+import { getAdapter, listAdapters } from '@/lib/purchases/adapters';
+import { smsDefaults } from '@/lib/sms/senders';
 import { siteUrl } from '@/lib/env';
 import { CopyButton } from '@/components/copy-button';
 import { formatDate } from '@/lib/format';
@@ -13,10 +14,7 @@ type Item = { label: string; state: State; detail?: string; href?: string };
 const TEXT: Record<State, string> = { ok: 'Ready', warn: 'Check', todo: 'To do' };
 const PILL: Record<State, string> = { ok: 'pill-ok', warn: 'pill-pending', todo: 'pill-failed' };
 
-const NAMES: Record<string, string> = { vtpass: 'VTpass', inlomax: 'Inlomax', vtung: 'VTU.ng', termii: 'Termii' };
-const SERVICE_PROVIDERS: Record<string, string[]> = {
-  airtime: ['vtpass', 'inlomax', 'vtung'], data: ['vtpass', 'inlomax', 'vtung'], electricity: ['vtpass', 'vtung'], betting: ['vtung'], bulk_sms: ['termii'],
-};
+const SERVICE_CODES = ['airtime', 'data', 'electricity', 'betting', 'bulk_sms'];
 const SERVICE_NAMES: Record<string, string> = { airtime: 'Airtime', data: 'Data', electricity: 'Electricity', betting: 'Betting', bulk_sms: 'Bulk SMS' };
 
 const set = (name: string) => Boolean(process.env[name]);
@@ -25,6 +23,9 @@ export default async function SetupPage() {
   await requireAdmin();
   const d = createAdminClient();
   const base = siteUrl();
+  const adapters = listAdapters();
+  const NAMES: Record<string, string> = Object.fromEntries(adapters.map((a) => [a.code, a.label]));
+  const smsDef = await smsDefaults();
 
   // 1. Which migrations are in place? Each probe reads a table or column that migration created.
   const probes: [string, string, string][] = [
@@ -72,28 +73,31 @@ export default async function SetupPage() {
   ];
 
   // ---- Section: providers
-  const providerItems: Item[] = Object.keys(NAMES).map((code) => {
-    const keys = Boolean(getAdapter(code));
+  const providerItems: Item[] = adapters.map((ad) => {
+    const code = ad.code;
+    const keys = ad.configured;
     const row = providers?.find((p) => p.code === code);
     const mine = (products ?? []).filter((p) => p.provider_code === code);
     const live = mine.filter((p) => p.is_available).length;
     const synced = mine.map((p) => p.last_synced_at).filter(Boolean).sort().pop() as string | undefined;
-    const needsHook = code === 'vtung' || code === 'inlomax';
-    const hook = needsHook ? lastEvent(code) : undefined;
+    const needsCatalogue = ad.supports.some((x) => x !== 'bulk_sms');
+    const hasHook = code === 'vtung' || code === 'inlomax';
+    const hook = hasHook ? lastEvent(code) : undefined;
     let state: State = 'ok'; let detail = '';
     if (!keys) { state = 'todo'; detail = 'API keys not set on the server. See .env.example for the names.'; }
-    else if (code !== 'termii' && live === 0) { state = 'todo'; detail = 'Keys are set. Now sync its catalogue.'; }
-    else if (!row?.is_active) { state = 'warn'; detail = 'Switched off.'; }
+    else if (needsCatalogue && live === 0) { state = 'todo'; detail = 'Keys are set. Now sync its catalogue.'; }
+    else if (!row?.is_active) { state = 'warn'; detail = 'Keys are set but it is switched off.'; }
     else {
-      detail = code === 'termii' ? 'Keys set.' : `${live} products listed${synced ? `, synced ${formatDate(synced)}` : ''}.`;
+      detail = needsCatalogue ? `${live} products listed${synced ? `, synced ${formatDate(synced)}` : ''}.` : 'Keys set.';
       if (row.health_status === 'down' || row.health_status === 'degraded') { state = 'warn'; detail += ` Health: ${row.health_status}.`; }
-      if (needsHook && !hook) { detail += ` Optional but recommended: add its webhook (${base}/api/webhooks/${code}) and set ${code === 'vtung' ? 'VTUNG' : 'INLOMAX'}_WEBHOOK_SECRET.`; if (state === 'ok') state = 'warn'; }
+      if (hasHook && !hook) { detail += ` Optional but recommended: add its webhook (${base}/api/webhooks/${code}) and set ${code === 'vtung' ? 'VTUNG' : 'INLOMAX'}_WEBHOOK_SECRET.`; if (state === 'ok') state = 'warn'; }
     }
-    return { label: NAMES[code], state, detail, href: '/admin/routing' };
+    return { label: ad.label, state, detail, href: '/admin/routing' };
   });
 
   // ---- Section: services
-  const serviceItems: Item[] = Object.entries(SERVICE_PROVIDERS).map(([code, list]) => {
+  const serviceItems: Item[] = SERVICE_CODES.map((code) => {
+    const list = (slots ?? []).filter((s) => s.service_code === code).map((s) => s.provider_code as string);
     const svc = services?.find((s) => s.code === code);
     const usable = list.filter((p) => getAdapter(p) && slots?.some((s) => s.provider_code === p && s.service_code === code && s.is_active) && providers?.find((x) => x.code === p)?.is_active);
     const rows = (products ?? []).filter((p) => p.service_code === code && p.is_available && usable.includes(p.provider_code));
@@ -101,13 +105,15 @@ export default async function SetupPage() {
     if (code === 'data' && !activePlans) notes.push('no data plan is switched on (Pricing)');
     if (code === 'bulk_sms') {
       if (!Number(svc?.unit_price)) notes.push('set the price per SMS (Routing)');
-      if (!rows.some((r) => r.cost_price !== null)) notes.push('enter the provider cost per SMS (Pricing)');
-      if (!set('SMS_DEFAULT_SENDER')) notes.push('SMS_DEFAULT_SENDER is not set, so customers must request their own sender name');
+      for (const u of usable) if (!rows.some((r) => r.provider_code === u && r.cost_price !== null)) notes.push(`enter ${NAMES[u] ?? u}'s cost per SMS (Pricing)`);
+      if (!smsDef.sender) notes.push('no default sender name is set (Routing), so customers must request their own');
+      else if (!smsDef.providers.length) notes.push('the default sender name is not marked as registered on any SMS provider (Routing)');
     }
     if (['airtime', 'electricity', 'betting'].includes(code) && rows.length && rows.every((r) => Number(r.discount_percent) === 0)) notes.push('no provider discount entered yet, so margins and cheapest-first routing are not meaningful (Pricing)');
     const routable = rows.length > 0 && !(code === 'data' && !activePlans) && !(code === 'bulk_sms' && !Number(svc?.unit_price));
     let state: State; let detail: string;
-    if (!usable.length) { state = 'todo'; detail = 'No provider with keys is active for it yet.'; }
+    if (!list.length) { state = 'todo'; detail = 'No provider is attached yet (Routing).'; }
+    else if (!usable.length) { state = 'todo'; detail = 'No attached provider has keys set and is switched on yet.'; }
     else if (!rows.length) { state = 'todo'; detail = 'Provider keys are set but no products are listed. Sync the catalogue.'; }
     else if (svc?.is_enabled) { state = routable && !notes.length ? 'ok' : 'warn'; detail = `Open to customers via ${usable.map((u) => NAMES[u]).join(', ')}.${notes.length ? ' Still: ' + notes.join('; ') + '.' : ''}`; }
     else { state = 'todo'; detail = routable ? `Ready to switch on (${usable.map((u) => NAMES[u]).join(', ')}).${notes.length ? ' Recommended first: ' + notes.join('; ') + '.' : ''}` : `Not ready: ${notes.join('; ') || 'nothing to route to'}.`; }

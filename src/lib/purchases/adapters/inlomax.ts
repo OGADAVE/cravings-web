@@ -16,6 +16,9 @@ const headers = () => ({ ...jsonHeaders, Authorization: `Token ${requireEnv('INL
  */
 export const inlomax: PurchaseAdapter = {
   code: 'inlomax',
+  label: 'Inlomax',
+  supports: ['airtime', 'data'],
+  isConfigured: () => Boolean(process.env.INLOMAX_API_KEY),
   newRequestRef: () => `crv${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
 
   async submit(req: SubmitRequest): Promise<SubmitOutcome> {

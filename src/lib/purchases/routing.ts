@@ -38,13 +38,15 @@ type Args = {
   units?: number;
   dataPlanId?: string | null;
   exclude?: string[];
+  /** only these providers may be used (bulk SMS: where the sender name is registered) */
+  onlyProviders?: string[];
   attemptsSoFar?: number;
 };
 
-async function usableProviders(service: PurchaseService, exclude: string[] = []) {
+async function usableProviders(service: PurchaseService, exclude: string[] = [], only?: string[]) {
   const db = createAdminClient();
   const { data: slots } = await db.from('provider_services').select('provider_code, priority').eq('service_code', service).eq('is_active', true);
-  const codes = (slots ?? []).map((s) => s.provider_code).filter((c) => !exclude.includes(c) && getAdapter(c));
+  const codes = (slots ?? []).map((s) => s.provider_code).filter((c) => !exclude.includes(c) && (!only || only.includes(c)) && getAdapter(c));
   if (codes.length === 0) return { priority: new Map<string, number>(), usable: new Set<string>() };
   const nowIso = new Date().toISOString();
   const { data: providers } = await db.from('providers').select('code, is_active, health_status, circuit_open_until').in('code', codes);
@@ -68,7 +70,7 @@ export async function selectCandidates(args: Args): Promise<Candidate[]> {
   const remaining = svc.max_attempts - (args.attemptsSoFar ?? 0);
   if (remaining <= 0) return [];
 
-  const { priority, usable } = await usableProviders(args.service, args.exclude);
+  const { priority, usable } = await usableProviders(args.service, args.exclude, args.onlyProviders);
   if (usable.size === 0) return [];
 
   let q = db.from('provider_products').select('provider_code, product_code, cost_price, discount_percent')

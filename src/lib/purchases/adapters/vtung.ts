@@ -33,6 +33,9 @@ const REJECTED: Record<string, { retryElsewhere: boolean; providerFault: boolean
 
 export const vtung: PurchaseAdapter = {
   code: 'vtung',
+  label: 'VTU.ng',
+  supports: ['airtime', 'data', 'electricity', 'betting'],
+  isConfigured: () => Boolean(process.env.VTUNG_SECRET_KEY),
   // The Idempotency-Key. VTU.ng binds it permanently to the first transaction, so a retry can never double-bill.
   newRequestRef: () => crypto.randomUUID(),
 

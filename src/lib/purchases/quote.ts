@@ -6,6 +6,7 @@ import { loadService, type ServiceRow } from './routing';
 import { smsSegments, MAX_SMS_RECIPIENTS } from './sms-text';
 import { BETTING_OPERATORS, DISCOS, METER_TYPES } from './static-catalog';
 import { readVerified } from './validation';
+import { senderProviders } from '@/lib/sms/senders';
 import type { Network, PurchaseService } from './types';
 
 export type PurchaseInput =
@@ -92,18 +93,15 @@ export async function buildQuote(userId: string, input: PurchaseInput): Promise<
       if (recipients.length === 0) throw new PurchaseValidationError('Add at least one valid Nigerian phone number.');
       if (recipients.length > MAX_SMS_RECIPIENTS) throw new PurchaseValidationError(`You can send to ${MAX_SMS_RECIPIENTS} numbers at a time.`);
 
-      const defaultSender = process.env.SMS_DEFAULT_SENDER;
-      if (input.senderId !== defaultSender) {
-        const { data: sender } = await d.from('sms_sender_ids').select('status').eq('user_id', userId).eq('sender_id', input.senderId).maybeSingle();
-        if (sender?.status !== 'approved') throw new PurchaseValidationError('That sender name is not approved yet.');
-      }
+      const providers = await senderProviders(userId, input.senderId);
+      if (providers.length === 0) throw new PurchaseValidationError('That sender name is not approved yet.');
       if (!svc.unit_price || Number(svc.unit_price) <= 0) throw new PurchaseValidationError('Bulk SMS pricing is not set up yet.');
       const seg = smsSegments(message);
       const units = seg.segments * recipients.length;
       return {
         service: 'bulk_sms', scope: 'any', variant: '', price: Math.round(units * Number(svc.unit_price) * 100) / 100, faceAmount: 0, units,
         recipient: `${recipients.length} recipient${recipients.length === 1 ? '' : 's'}`, dataPlanId: null,
-        details: { sender_id: input.senderId, message, recipients, segments: seg.segments, unicode: seg.unicode, units, unit_price: Number(svc.unit_price) },
+        details: { sender_id: input.senderId, sender_providers: providers, message, recipients, segments: seg.segments, unicode: seg.unicode, units, unit_price: Number(svc.unit_price) },
       };
     }
   }

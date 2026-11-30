@@ -5,10 +5,11 @@ import { formatNGN } from '@/lib/format';
 import { NETWORKS } from '@/lib/purchases/types';
 import { Notice } from '../notice';
 import { saveAirtimeDiscount, savePlan, saveSmsCost } from './actions';
+import { listAdapters } from '@/lib/purchases/adapters';
 import { discoName, operatorName } from '@/lib/purchases/static-catalog';
 
 export const metadata = { title: 'Pricing' };
-const NAMES: Record<string, string> = { vtpass: 'VTpass', inlomax: 'Inlomax', vtung: 'VTU.ng' };
+
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string; network?: string; show?: string; svc?: string }> }) {
   const { role } = await requireAdmin();
@@ -18,6 +19,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const show = sp.show === 'active' ? 'active' : sp.show === 'all' ? 'all' : 'review';
   const svc = ['airtime', 'electricity', 'betting'].includes(sp.svc ?? '') ? sp.svc! : 'airtime';
   const d = createAdminClient();
+  const NAMES: Record<string, string> = Object.fromEntries(listAdapters().map((a) => [a.code, a.label]));
 
   let plansQ = d.from('data_plans').select('id, name, selling_price, is_active, plan_type').eq('network', network).order('size_mb').order('validity_days').limit(150);
   if (show === 'review') plansQ = plansQ.eq('is_active', false);
@@ -26,8 +28,9 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const [{ data: airtime }, { data: plans }, { data: smsCost }] = await Promise.all([
     d.from('provider_products').select('id, provider_code, network, variant, discount_percent, is_available').eq('service_code', svc).order('network').order('variant').order('provider_code'),
     plansQ,
-    d.from('provider_products').select('cost_price').eq('provider_code', 'termii').eq('service_code', 'bulk_sms').maybeSingle(),
+    d.from('provider_products').select('provider_code, cost_price').eq('service_code', 'bulk_sms'),
   ]);
+  const { data: smsLinks } = await d.from('provider_services').select('provider_code').eq('service_code', 'bulk_sms').order('priority');
   const ids = (plans ?? []).map((p) => p.id);
   const { data: prods } = ids.length
     ? await d.from('provider_products').select('data_plan_id, provider_code, cost_price').eq('service_code', 'data').eq('is_available', true).in('data_plan_id', ids)
@@ -79,12 +82,22 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       </section>
 
       <section className="panel">
-        <h2>Bulk SMS: what the provider charges you</h2>
+        <h2>Bulk SMS: what each provider charges you</h2>
         <p className="muted">Per SMS part, per number. The price customers pay is set under Routing. Routing never sells below this cost.</p>
-        <form action={saveSmsCost} className="inline-form">
-          <input className="input input-sm" type="number" step="0.01" min={0} name="cost" defaultValue={smsCost?.cost_price ?? ''} disabled={!canEdit} aria-label="Provider cost per SMS part" />
-          {canEdit && <button className="btn-ghost">Save</button>}
-        </form>
+        {(smsLinks ?? []).length === 0 ? <p className="empty">No SMS provider is attached yet. Attach one under Routing.</p> : (
+          <ul className="rows flush">
+            {smsLinks!.map((l) => (
+              <li key={l.provider_code}>
+                <p className="rows-title" style={{ textTransform: 'none' }}>{NAMES[l.provider_code] ?? l.provider_code}</p>
+                <form action={saveSmsCost} className="inline-form">
+                  <input type="hidden" name="provider" value={l.provider_code} />
+                  <input className="input input-sm" type="number" step="0.01" min={0} name="cost" defaultValue={smsCost?.find((c) => c.provider_code === l.provider_code)?.cost_price ?? ''} disabled={!canEdit} aria-label={`${NAMES[l.provider_code] ?? l.provider_code} cost per SMS part`} />
+                  {canEdit && <button className="btn-ghost">Save</button>}
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <h2>Data plans</h2>

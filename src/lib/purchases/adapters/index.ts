@@ -1,22 +1,23 @@
 import 'server-only';
-import type { ProviderCode, PurchaseAdapter } from '../types';
+import type { PurchaseAdapter, PurchaseService } from '../types';
 import { vtpass } from './vtpass';
 import { inlomax } from './inlomax';
 import { vtung } from './vtung';
 import { termii } from './termii';
+import { ebulksms } from './ebulksms';
 
-/** An adapter is only available when its credentials are present. No credentials, no purchases: we never simulate. */
-const configured: Record<ProviderCode, () => boolean> = {
-  vtpass: () => Boolean(process.env.VTPASS_API_KEY && process.env.VTPASS_SECRET_KEY && process.env.VTPASS_PUBLIC_KEY),
-  inlomax: () => Boolean(process.env.INLOMAX_API_KEY),
-  vtung: () => Boolean(process.env.VTUNG_SECRET_KEY),
-  termii: () => Boolean(process.env.TERMII_API_KEY),
-};
-
-const all: Record<ProviderCode, PurchaseAdapter> = { vtpass, inlomax, vtung, termii };
+/**
+ * THE registry. To add a provider: write its adapter file (see ebulksms.ts for the smallest one), import it here and
+ * add it to this list. It then appears in the admin dashboard on its own: no other file needs to change.
+ * An adapter is only used when its credentials are present. No credentials, no purchases: nothing is ever simulated.
+ */
+const ADAPTERS: PurchaseAdapter[] = [vtpass, inlomax, vtung, termii, ebulksms];
 
 export function getAdapter(code: string): PurchaseAdapter | null {
-  return code in all && configured[code as ProviderCode]() ? all[code as ProviderCode] : null;
+  const a = ADAPTERS.find((x) => x.code === code);
+  return a && a.isConfigured() ? a : null;
 }
 
-export const configuredProviderCodes = () => (Object.keys(all) as ProviderCode[]).filter((c) => configured[c]());
+/** Every integrated provider, whether or not its keys are set yet. For the admin screens. */
+export const listAdapters = () =>
+  ADAPTERS.map((a) => ({ code: a.code, label: a.label, supports: a.supports as PurchaseService[], configured: a.isConfigured(), senderIdSync: Boolean(a.senderIdSync) }));

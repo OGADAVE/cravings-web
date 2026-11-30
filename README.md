@@ -6,7 +6,7 @@ Next.js (App Router, TypeScript) + Supabase + Paystack. Shares the `cravingsApp`
 1. `npm install`
 2. Copy `.env.example` to `.env.local` and fill in the keys.
    `SUPABASE_SERVICE_ROLE_KEY` and `PAYSTACK_SECRET_KEY` are server-only. Never prefix them with `NEXT_PUBLIC_`.
-3. Database: run `…000002_security_hardening.sql`, `…000003_platform_tables.sql`, `…000004_multi_provider_routing.sql`, then `…000005_bills_and_sms.sql`, then `…000006_crypto_and_admin.sql`, then `…000007_withdrawals_kyc_referrals.sql`
+3. Database: run `…000002_security_hardening.sql`, `…000003_platform_tables.sql`, `…000004_multi_provider_routing.sql`, then `…000005_bills_and_sms.sql`, then `…000006_crypto_and_admin.sql`, then `…000007_withdrawals_kyc_referrals.sql`, then `…000008_sms_second_provider.sql`
    in the Supabase SQL Editor, in that order. `…000001_baseline` is documentation only; do not run it on production.
 4. Paystack dashboard → Settings → API: set the webhook URL to `https://<your-domain>/api/webhooks/paystack`.
 5. `npm run dev`
@@ -78,3 +78,15 @@ $$);
 
 ## Admin → Setup
 A live readiness page: migrations, keys, webhooks, the background checker, every provider, every service, crypto, withdrawals and referrals, each marked Ready / Check / To do with a link to fix it. It also lists the addresses to paste into Paystack, VTU.ng, Inlomax and Supabase, and the SQL for the one-minute checker schedule.
+
+## Swapping and adding providers
+**Changing providers you already have needs no code.** In Admin → Routing you can switch a provider on or off, reorder primary / secondary / tertiary, choose "cheapest first", attach or remove a provider from a service, and change prices, fees and limits. Credentials are environment variables (Vercel), so changing keys needs a redeploy but no code change.
+
+**Adding a provider that is not built in yet needs one small file.** Each provider's API is different, and what counts as "delivered", "failed" or "unclear" has to be decided carefully because money moves, so that translation is written once as an adapter:
+1. Create `src/lib/purchases/adapters/<name>.ts` implementing `PurchaseAdapter` (copy `ebulksms.ts`, the smallest one, for SMS; `vtung.ts` for bills). It declares its `label`, which services it `supports`, and `isConfigured()`.
+2. Import it and add it to the list in `src/lib/purchases/adapters/index.ts`.
+3. Add its keys as environment variables and redeploy.
+That is all. It then appears in Admin → Routing, can be attached to any service it supports, shows on the Setup page, and gets the same safety rules (debit first, record before sending, never resend, refund only on a confirmed failure).
+
+## Bulk SMS with two providers
+Termii is primary and EbulkSMS the fallback (change the order in Routing). A sender name must be registered with each provider, so approvals are recorded per provider and routing only uses providers where the customer's sender name is registered. EbulkSMS has no way to report approvals, so register the name in the EbulkSMS dashboard, then approve it in Admin → Routing and tick EbulkSMS. Enter each provider's cost per SMS part under Admin → Pricing.

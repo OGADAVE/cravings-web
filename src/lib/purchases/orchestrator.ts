@@ -197,6 +197,7 @@ const routingArgs = (order: any) => {
     faceAmount: det.face_amount !== undefined ? Number(det.face_amount) : undefined,
     units: det.units !== undefined ? Number(det.units) : undefined,
     dataPlanId: order.data_plan_id as string | null,
+    onlyProviders: Array.isArray(det.sender_providers) ? (det.sender_providers as string[]) : undefined,
   };
 };
 
@@ -249,6 +250,7 @@ export async function startPurchase(userId: string, input: PurchaseInput, idempo
   const routes = await selectCandidates({
     service: quote.service, scope: quote.scope, variant: quote.variant, price: quote.price,
     faceAmount: quote.faceAmount, units: quote.units, dataPlanId: quote.dataPlanId,
+    onlyProviders: Array.isArray(quote.details.sender_providers) ? (quote.details.sender_providers as string[]) : undefined,
   });
   if (routes.length === 0) throw new ServiceUnavailableError();
 

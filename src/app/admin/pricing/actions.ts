@@ -49,20 +49,23 @@ export async function savePlan(formData: FormData) {
   back('/admin/pricing', 'notice', `${plan.name}: ${intent === 'toggle' ? (activating ? 'switched on' : 'switched off') : 'price saved'}.`, keep);
 }
 
-/** What the SMS provider charges per SMS part per number. Needed before bulk SMS can be switched on. */
+/** What an SMS provider charges per SMS part. Needed before bulk SMS can use that provider. */
 export async function saveSmsCost(formData: FormData) {
   const { user } = await requireAdmin(['super_admin', 'finance']);
+  const provider = String(formData.get('provider'));
   const cost = Number(formData.get('cost'));
   const path = '/admin/pricing';
   if (!(cost > 0)) back(path, 'error', 'Enter what the provider charges per SMS part, above 0.');
   const d = createAdminClient();
-  const { data: before } = await d.from('provider_products').select('cost_price').eq('provider_code', 'termii').eq('service_code', 'bulk_sms').maybeSingle();
+  const { data: link } = await d.from('provider_services').select('provider_code').eq('provider_code', provider).eq('service_code', 'bulk_sms').maybeSingle();
+  if (!link) back(path, 'error', 'That provider is not attached to bulk SMS. Attach it under Routing first.');
+  const { data: before } = await d.from('provider_products').select('cost_price').eq('provider_code', provider).eq('service_code', 'bulk_sms').maybeSingle();
   const up = await d.from('provider_products').upsert(
-    { provider_code: 'termii', service_code: 'bulk_sms', network: 'any', variant: '', product_code: 'sms', name: 'Bulk SMS per part', cost_price: cost, is_available: true },
+    { provider_code: provider, service_code: 'bulk_sms', network: 'any', variant: '', product_code: 'sms', name: 'Bulk SMS per part', cost_price: cost, is_available: true },
     { onConflict: 'provider_code,service_code,network,variant,product_code' },
   );
   if (up.error) back(path, 'error', `Could not save: ${up.error.message}`);
-  await logAdminAction({ adminId: user.id, action: 'pricing.sms_cost', targetTable: 'provider_products', targetId: 'termii:bulk_sms', before, after: { cost_price: cost } });
+  await logAdminAction({ adminId: user.id, action: 'pricing.sms_cost', targetTable: 'provider_products', targetId: `${provider}:bulk_sms`, before, after: { cost_price: cost } });
   revalidatePath(path);
   back(path, 'notice', 'SMS provider cost saved.');
 }

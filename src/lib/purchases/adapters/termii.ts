@@ -3,7 +3,11 @@ import { requireEnv } from '@/lib/env';
 import { http, jsonHeaders } from '../http';
 import type { AttemptRef, CatalogItem, PurchaseAdapter, QueryOutcome, SubmitOutcome, SubmitRequest } from '../types';
 
-const base = () => process.env.TERMII_BASE_URL ?? 'https://api.ng.termii.com/api';
+// Termii gives each account its own host (for example https://v3.api.termii.com). Accept it with or without /api.
+const base = () => {
+  const b = (process.env.TERMII_BASE_URL ?? 'https://api.ng.termii.com').trim().replace(/\/+$/, '');
+  return b.endsWith('/api') ? b : `${b}/api`;
+};
 const apiKey = () => requireEnv('TERMII_API_KEY');
 const intl = (n: string) => (n.startsWith('0') ? `234${n.slice(1)}` : n);
 
@@ -15,6 +19,10 @@ const intl = (n: string) => (n.startsWith('0') ? `234${n.slice(1)}` : n);
  */
 export const termii: PurchaseAdapter = {
   code: 'termii',
+  label: 'Termii',
+  supports: ['bulk_sms'],
+  isConfigured: () => Boolean(process.env.TERMII_API_KEY),
+  senderIdSync: true,
   newRequestRef: () => `crv${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
 
   async submit(req: SubmitRequest): Promise<SubmitOutcome> {

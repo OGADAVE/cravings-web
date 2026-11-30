@@ -4,109 +4,131 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { formatNGN, formatDate } from '@/lib/format';
 import { toggleService } from './actions';
 
-export const metadata = { title: 'Admin' };
+export const metadata = { title: 'Overview' };
 
 type Stats = {
   users: number; active_30d: number; balances: Record<string, number>; deposits_total: number; deposits_count: number;
   txn_total: number; txn_success: number; txn_failed: number; txn_pending: number; revenue_30d: number; revenue_total: number;
 };
 
+function Stat({ label, value, sub, href, alert }: { label: string; value: React.ReactNode; sub?: string; href?: string; alert?: boolean }) {
+  const body = (<><span className="stat-label">{label}</span><span className="stat-value">{value}</span>{sub && <span className="stat-sub">{sub}</span>}</>);
+  return href
+    ? <Link href={href} className={`stat-card${alert ? ' alert' : ''}`}>{body}</Link>
+    : <div className={`stat-card${alert ? ' alert' : ''}`}>{body}</div>;
+}
+
 export default async function AdminPage() {
   const { role } = await requireAdmin();
   const db = createAdminClient();
+  const head = (t: string, f: (q: any) => any) => f(db.from(t).select('id', { count: 'exact', head: true }));
 
   const [{ data: statsRaw }, pendingKyc, pendingDeposits, services, logs, needsReview, plansToReview, cryptoPending, heldWithdrawals] = await Promise.all([
     db.rpc('admin_dashboard_stats'),
-    db.from('kyc_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-    db.from('deposits').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    head('kyc_submissions', (q) => q.eq('status', 'pending')),
+    head('deposits', (q) => q.eq('status', 'pending')),
     db.from('services').select('code, name, is_enabled').order('sort_order'),
     role === 'super_admin' ? db.from('admin_logs').select('id, action, target_id, created_at').order('created_at', { ascending: false }).limit(6) : Promise.resolve({ data: [] as { id: number; action: string; target_id: string; created_at: string }[] }),
-    db.from('vtu_orders').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
-    db.from('data_plans').select('id', { count: 'exact', head: true }).eq('is_active', false),
-    db.from('crypto_transfers').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-    db.from('bank_withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'needs_review'),
+    head('vtu_orders', (q) => q.eq('status', 'needs_review')),
+    head('data_plans', (q) => q.eq('is_active', false)),
+    head('crypto_transfers', (q) => q.eq('status', 'pending')),
+    head('bank_withdrawals', (q) => q.eq('status', 'needs_review')),
   ]);
   const s = (statsRaw ?? {}) as Partial<Stats>;
-  const balances = s.balances ?? {};
-  const canEdit = role === 'super_admin';
+  const balances = Object.entries(s.balances ?? {}).sort(([a], [b]) => (a === 'NGN' ? -1 : b === 'NGN' ? 1 : a.localeCompare(b)));
   const rate = s.txn_total ? Math.round(((s.txn_success ?? 0) / s.txn_total) * 100) : null;
+  const canEdit = role === 'super_admin';
 
-  const attention: [string, number, string][] = [
-    ['Purchases held for review', needsReview.count ?? 0, '/admin/orders'],
-    ['Bank withdrawals held for review', heldWithdrawals.count ?? 0, '/admin/withdrawals'],
-    ['Crypto deposits and withdrawals to process', cryptoPending.count ?? 0, '/admin/crypto/transfers'],
-    ['Identity checks waiting', pendingKyc.count ?? 0, '/admin/users?filter=kyc'],
-    ['Deposits awaiting confirmation', pendingDeposits.count ?? 0, '/admin/transactions?category=wallet&status=pending'],
-    ['Data plans waiting to be priced', plansToReview.count ?? 0, '/admin/pricing'],
+  const attention: [string, number, string, string][] = [
+    ['Purchases held for review', needsReview.count ?? 0, '/admin/orders', 'Review'],
+    ['Bank withdrawals held', heldWithdrawals.count ?? 0, '/admin/withdrawals', 'Review'],
+    ['Crypto transfers to process', cryptoPending.count ?? 0, '/admin/crypto/transfers', 'Process'],
+    ['Identity checks waiting', pendingKyc.count ?? 0, '/admin/users?filter=kyc', 'Review'],
+    ['Deposits awaiting confirmation', pendingDeposits.count ?? 0, '/admin/transactions?category=wallet&status=pending', 'Look'],
+    ['Data plans to price', plansToReview.count ?? 0, '/admin/pricing', 'Price'],
   ];
 
   return (
     <>
       <h1>Overview</h1>
+      <p className="lede">How the business is doing right now, and what needs you.</p>
 
       <h2>Needs attention</h2>
-      <ul className="rows">
-        {attention.map(([label, n, href]) => (
-          <li key={label}><p><Link href={href}>{label}</Link></p><span className={`pill ${n > 0 ? 'pill-pending' : ''}`}>{n}</span></li>
+      <div className="card-grid">
+        {attention.map(([label, n, href, verb]) => (
+          <Stat key={label} label={label} value={n} href={href} alert={n > 0} sub={n > 0 ? `${verb} now` : 'All clear'} />
         ))}
-      </ul>
+      </div>
 
       <h2>Customers</h2>
-      <dl className="stats">
-        <div><dt>Registered users</dt><dd>{s.users ?? 0}</dd></div>
-        <div><dt>Active in the last 30 days</dt><dd>{s.active_30d ?? 0}</dd></div>
-        <div><dt>Total deposits</dt><dd>{formatNGN(s.deposits_total ?? 0)}</dd></div>
-        <div><dt>Successful deposits</dt><dd>{s.deposits_count ?? 0}</dd></div>
-      </dl>
+      <div className="card-grid">
+        <Stat label="Registered users" value={(s.users ?? 0).toLocaleString()} />
+        <Stat label="Active in the last 30 days" value={(s.active_30d ?? 0).toLocaleString()} />
+        <Stat label="Successful deposits" value={(s.deposits_count ?? 0).toLocaleString()} />
+        <Stat label="Total deposited" value={formatNGN(s.deposits_total ?? 0)} />
+      </div>
 
-      <h2>Money held in wallets</h2>
-      <dl className="stats">
-        {Object.entries(balances).sort(([a], [b]) => (a === 'NGN' ? -1 : b === 'NGN' ? 1 : a.localeCompare(b))).map(([c, n]) => (
-          <div key={c}><dt>{c} owed to customers</dt><dd>{c === 'NGN' ? formatNGN(Number(n)) : Number(n).toLocaleString('en-US', { maximumFractionDigits: 8 })}</dd></div>
+      <h2>Money held for customers</h2>
+      <div className="card-grid">
+        {balances.length === 0 && <Stat label="Wallets" value="No balances yet" />}
+        {balances.map(([c, n]) => (
+          <Stat key={c} label={c === 'NGN' ? 'Naira' : c === 'REFERRAL' ? 'Referral earnings' : c}
+            value={c === 'NGN' || c === 'REFERRAL' ? formatNGN(Number(n)) : Number(n).toLocaleString('en-US', { maximumFractionDigits: 8 })} sub="Owed to customers" />
         ))}
-      </dl>
-      <p className="muted">These are what you owe customers. Keep real funds with your providers, exchange and wallets at or above this.</p>
+      </div>
+      <p className="muted">Keep real funds with your providers, exchange and wallets at or above these figures.</p>
 
       <h2>Service activity</h2>
-      <dl className="stats">
-        <div><dt>Service transactions</dt><dd>{s.txn_total ?? 0}</dd></div>
-        <div><dt>Successful</dt><dd>{s.txn_success ?? 0}{rate !== null ? ` (${rate}%)` : ''}</dd></div>
-        <div><dt>Failed</dt><dd>{s.txn_failed ?? 0}</dd></div>
-        <div><dt>Pending</dt><dd>{s.txn_pending ?? 0}</dd></div>
-        <div><dt>Revenue, last 30 days</dt><dd>{formatNGN(s.revenue_30d ?? 0)}</dd></div>
-        <div><dt>Revenue, all time</dt><dd>{formatNGN(s.revenue_total ?? 0)}</dd></div>
-      </dl>
-      <p className="muted">Revenue is service margin plus crypto fees. <Link href="/admin/reports">See reports</Link></p>
+      <div className="card-grid">
+        <Stat label="Service transactions" value={(s.txn_total ?? 0).toLocaleString()} href="/admin/transactions" />
+        <Stat label="Successful" value={(s.txn_success ?? 0).toLocaleString()} sub={rate !== null ? `${rate}% success rate` : undefined} />
+        <Stat label="Failed" value={(s.txn_failed ?? 0).toLocaleString()} href="/admin/transactions?status=failed" />
+        <Stat label="Pending" value={(s.txn_pending ?? 0).toLocaleString()} href="/admin/transactions?status=pending" />
+      </div>
 
-      <h2>Services</h2>
-      <ul className="rows">
-        {(services.data ?? []).map((svc) => (
-          <li key={svc.code}>
-            <div><p className="rows-title">{svc.name}</p><p className="muted">Providers, prices and fees are on the Routing and Pricing pages</p></div>
-            {canEdit ? (
-              <form action={toggleService} className="rows-end">
-                <input type="hidden" name="code" value={svc.code} />
-                <input type="hidden" name="enable" value={String(!svc.is_enabled)} />
-                <button className={svc.is_enabled ? 'btn-ghost' : 'btn btn-sm'}>{svc.is_enabled ? 'Switch off' : 'Switch on'}</button>
-              </form>
-            ) : (
-              <span className={`pill ${svc.is_enabled ? 'pill-ok' : ''}`}>{svc.is_enabled ? 'On' : 'Off'}</span>
-            )}
-          </li>
-        ))}
-      </ul>
+      <h2>Revenue</h2>
+      <div className="card-grid">
+        <Stat label="Last 30 days" value={formatNGN(s.revenue_30d ?? 0)} sub="Service margin plus crypto fees" href="/admin/reports" />
+        <Stat label="All time" value={formatNGN(s.revenue_total ?? 0)} href="/admin/reports" />
+      </div>
 
-      {(logs.data ?? []).length > 0 && (
-        <>
-          <h2>Recent admin activity</h2>
-          <ul className="rows">
-            {logs.data!.map((l) => (
-              <li key={l.id}><p className="rows-title" style={{ textTransform: 'none' }}>{l.action} <span className="muted">{l.target_id.length > 20 ? `${l.target_id.slice(0, 20)}…` : l.target_id}</span></p><p className="muted">{formatDate(l.created_at)}</p></li>
+      <div className="two-col">
+        <section className="card">
+          <h2>Services</h2>
+          <ul className="rows flush">
+            {(services.data ?? []).map((svc) => (
+              <li key={svc.code}>
+                <p className="rows-title">{svc.name}</p>
+                {canEdit ? (
+                  <form action={toggleService}>
+                    <input type="hidden" name="code" value={svc.code} />
+                    <input type="hidden" name="enable" value={String(!svc.is_enabled)} />
+                    <button className={svc.is_enabled ? 'btn-ghost' : 'btn btn-sm'}>{svc.is_enabled ? 'Switch off' : 'Switch on'}</button>
+                  </form>
+                ) : <span className={`pill ${svc.is_enabled ? 'pill-ok' : ''}`}>{svc.is_enabled ? 'On' : 'Off'}</span>}
+              </li>
             ))}
           </ul>
-          <p><Link href="/admin/logs">Full activity log</Link></p>
-        </>
-      )}
+          <p className="muted" style={{ marginTop: '0.75rem' }}>Providers, prices and fees are under <Link href="/admin/routing">Routing</Link> and <Link href="/admin/pricing">Pricing</Link>.</p>
+        </section>
+
+        {(logs.data ?? []).length > 0 && (
+          <section className="card">
+            <h2>Recent admin activity</h2>
+            <ul className="rows flush">
+              {logs.data!.map((l) => (
+                <li key={l.id}>
+                  <div style={{ minWidth: 0 }}>
+                    <p className="rows-title" style={{ textTransform: 'none' }}>{l.action}</p>
+                    <p className="muted">{formatDate(l.created_at)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p style={{ marginTop: '0.75rem' }}><Link href="/admin/logs">Full activity log</Link></p>
+          </section>
+        )}
+      </div>
     </>
   );
 }
