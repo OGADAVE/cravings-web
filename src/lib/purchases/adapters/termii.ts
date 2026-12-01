@@ -53,6 +53,12 @@ export const termii: PurchaseAdapter = {
     return { outcome: 'unknown', reason: `Ambiguous response (HTTP ${r.status})` };
   },
 
+  async getBalance() {
+    const r = await http(`${base()}/get-balance?api_key=${encodeURIComponent(apiKey())}`, {}, 10_000);
+    const amount = r.kind === 'response' && r.status === 200 ? Number(r.json?.balance) : NaN;
+    return Number.isFinite(amount) ? { amount, currency: String(r.kind === 'response' ? r.json?.currency ?? 'NGN' : 'NGN') } : null;
+  },
+
   async query(_att: AttemptRef): Promise<QueryOutcome> {
     return { state: 'cannot_verify' };
   },

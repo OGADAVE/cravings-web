@@ -4,11 +4,12 @@ import { createClient } from '@/lib/supabase/server';
 import { normalizeNigerianPhone } from '@/lib/format';
 import { startPurchase } from '@/lib/purchases/orchestrator';
 import type { PurchaseInput } from '@/lib/purchases/quote';
+import { PinError } from '@/lib/pin';
 import { InsufficientBalanceError, PurchaseValidationError, ServiceUnavailableError } from '@/lib/purchases/errors';
 
 export const maxDuration = 60; // a provider call can take up to 25s
 
-const common = { idempotencyKey: z.string().uuid() }; // generated once per screen load; resubmitting reuses it
+const common = { idempotencyKey: z.string().uuid(), pin: z.string().max(8).optional() }; // key is generated once per screen load; resubmitting reuses it
 const network = z.enum(['mtn', 'glo', 'airtel', '9mobile']);
 const schema = z.discriminatedUnion('service', [
   z.object({ ...common, service: z.literal('airtime'), network, phone: z.string(), amount: z.number().int().positive() }),
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
 
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Check the details and try again.' }, { status: 400 });
-  const { idempotencyKey, ...body } = parsed.data;
+  const { idempotencyKey, pin, ...body } = parsed.data;
 
   let input: PurchaseInput;
   if (body.service === 'airtime' || body.service === 'data' || body.service === 'electricity') {
@@ -37,9 +38,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const res = await startPurchase(user.id, input, idempotencyKey);
+    const res = await startPurchase(user.id, input, idempotencyKey, pin);
     return NextResponse.json(res, { status: 202 });
   } catch (e) {
+    if (e instanceof PinError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
     if (e instanceof PurchaseValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     if (e instanceof InsufficientBalanceError) return NextResponse.json({ error: e.message }, { status: 402 });
     if (e instanceof ServiceUnavailableError) return NextResponse.json({ error: e.message }, { status: 503 });

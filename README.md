@@ -6,7 +6,7 @@ Next.js (App Router, TypeScript) + Supabase + Paystack. Shares the `cravingsApp`
 1. `npm install`
 2. Copy `.env.example` to `.env.local` and fill in the keys.
    `SUPABASE_SERVICE_ROLE_KEY` and `PAYSTACK_SECRET_KEY` are server-only. Never prefix them with `NEXT_PUBLIC_`.
-3. Database: run `…000002_security_hardening.sql`, `…000003_platform_tables.sql`, `…000004_multi_provider_routing.sql`, then `…000005_bills_and_sms.sql`, then `…000006_crypto_and_admin.sql`, then `…000007_withdrawals_kyc_referrals.sql`, then `…000008_sms_second_provider.sql`
+3. Database: run `…000002_security_hardening.sql`, `…000003_platform_tables.sql`, `…000004_multi_provider_routing.sql`, then `…000005_bills_and_sms.sql`, then `…000006_crypto_and_admin.sql`, then `…000007_withdrawals_kyc_referrals.sql`, then `…000008_sms_second_provider.sql`, then `…000009_security_and_alerts.sql`
    in the Supabase SQL Editor, in that order. `…000001_baseline` is documentation only; do not run it on production.
 4. Paystack dashboard → Settings → API: set the webhook URL to `https://<your-domain>/api/webhooks/paystack`.
 5. `npm run dev`
@@ -90,3 +90,14 @@ That is all. It then appears in Admin → Routing, can be attached to any servic
 
 ## Bulk SMS with two providers
 Termii is primary and EbulkSMS the fallback (change the order in Routing). A sender name must be registered with each provider, so approvals are recorded per provider and routing only uses providers where the customer's sender name is registered. EbulkSMS has no way to report approvals, so register the name in the EbulkSMS dashboard, then approve it in Admin → Routing and tick EbulkSMS. Enter each provider's cost per SMS part under Admin → Pricing.
+
+## Password reset, PIN, notifications, legal pages, alerts
+- **Password reset** (`/forgot-password`, `/reset-password`): in Supabase → Authentication → Email Templates, set the links so they work on any device, not only the browser that asked:
+  - Reset password: `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
+  - Confirm sign-up: `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup&next=/dashboard`
+  Also set Site URL under Authentication → URL Configuration, and add your own SMTP (Authentication → SMTP): the built-in sender allows only a few emails an hour.
+- **Rate limiting**: login (8 tries per address and 40 per network per 10 minutes), sign-up, password-reset requests and PIN changes. Stored in the `rate_limits` table by one atomic function.
+- **Transaction PIN** (4 digits, stored only as a salted scrypt hash): always required for bank withdrawals and crypto withdrawals; for crypto trades (switchable) and for purchases from a set amount up (Admin → Safety). Every attempt is counted before it is checked; 5 wrong tries lock it for 30 minutes. Customers set it under Security with their account password (which also covers a forgotten PIN); support can reset it from a customer's page.
+- **Notifications**: inbox at `/dashboard/notifications`, unread count on the menu and the phone top bar.
+- **Terms, Privacy, Support** pages are plain-language **starting templates**. Have a Nigerian lawyer review and adapt them. Set `NEXT_PUBLIC_COMPANY_NAME`, `NEXT_PUBLIC_COMPANY_ADDRESS`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_SUPPORT_WHATSAPP`.
+- **Alerts**: set `ALERT_WEBHOOK_URL` (Slack or Discord incoming webhook). Low balances (Paystack, and providers whose API reports a balance: VTpass, Termii) and provider "out of funds / credentials rejected" errors are posted, once per problem every 6 hours. Balances refresh about every 10 minutes from the background checker. Set alert levels under Admin → Safety. Providers without a readable balance (VTU.ng, Inlomax, EbulkSMS) are covered by the funds-error alert only.

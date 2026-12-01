@@ -1,6 +1,7 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { CryptoError } from './errors';
+import { requirePin } from '@/lib/pin';
 import { applyFee, assertCanTrade, loadAsset, loadFees } from './trade';
 
 async function loadNetwork(assetSymbol: string, networkId: string) {
@@ -14,7 +15,7 @@ export async function withdrawalFee(asset: string, networkId: string, amount: nu
   return Math.round(fee * 1e8) / 1e8;
 }
 
-export async function requestWithdrawal(userId: string, i: { asset: string; networkId: string; amount: number; address: string; memo?: string }): Promise<string> {
+export async function requestWithdrawal(userId: string, i: { asset: string; networkId: string; amount: number; address: string; memo?: string; pin?: string | null }): Promise<string> {
   await assertCanTrade(userId);
   const d = createAdminClient();
   const asset = await loadAsset(i.asset);
@@ -26,6 +27,8 @@ export async function requestWithdrawal(userId: string, i: { asset: string; netw
   if (address.length < 10 || address.length > 200) throw new CryptoError('Enter the full wallet address.');
   if (net.requires_memo && !i.memo?.trim()) throw new CryptoError(`${net.name} withdrawals need a memo or tag.`);
   if (!(i.amount > 0) || i.amount < Number(net.min_amount)) throw new CryptoError(`The smallest ${asset.symbol} withdrawal on ${net.name} is ${net.min_amount}.`);
+
+  await requirePin(userId, i.pin);
 
   const { count } = await d.from('crypto_transfers').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('direction', 'withdrawal').eq('status', 'pending');
   if ((count ?? 0) >= 3) throw new CryptoError('You already have 3 withdrawals waiting to be processed.', 429);

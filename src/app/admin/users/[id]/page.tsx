@@ -4,7 +4,7 @@ import { logAdminAction, requireAdmin } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatDate, formatNGN } from '@/lib/format';
 import { Notice } from '../../notice';
-import { adjustWallet, reviewKyc, setSuspended } from '../actions';
+import { adjustWallet, resetUserPin, reviewKyc, setSuspended } from '../actions';
 
 export const metadata = { title: 'User' };
 
@@ -64,6 +64,14 @@ export default async function UserPage({ params, searchParams }: { params: Promi
           <input type="hidden" name="id" value={id} /><input type="hidden" name="suspend" value={String(!p.is_suspended)} />
           {!p.is_suspended && <input className="input" name="reason" placeholder="Reason (kept in the audit log)" style={{ minWidth: '16rem' }} />}
           <button className={p.is_suspended ? 'btn btn-sm' : 'btn-ghost'}>{p.is_suspended ? 'Reinstate account' : 'Suspend account'}</button>
+        </form>
+      )}
+
+      {canSuspend && !p.is_admin && (
+        <form action={resetUserPin} className="inline-form" style={{ marginTop: '0.75rem' }}>
+          <input type="hidden" name="id" value={id} />
+          <button className="btn-ghost">Reset transaction PIN</button>
+          <span className="muted">Use only after confirming it is really the customer.</span>
         </form>
       )}
 

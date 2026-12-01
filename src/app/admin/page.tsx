@@ -23,6 +23,12 @@ export default async function AdminPage() {
   const db = createAdminClient();
   const head = (t: string, f: (q: any) => any) => f(db.from(t).select('id', { count: 'exact', head: true }));
 
+  const [{ data: balRow }, { data: troubled }] = await Promise.all([
+    db.from('app_settings').select('value').eq('key', 'balances').maybeSingle(),
+    db.from('providers').select('code, name, last_error, last_error_at, health_status').not('last_error', 'is', null).gte('last_error_at', new Date(Date.now() - 86_400_000).toISOString()),
+  ]);
+  const balances2 = (balRow?.value ?? {}) as { at?: string; items?: { key: string; label: string; amount: number | null; low: boolean; threshold: number | null }[] };
+
   const [{ data: statsRaw }, pendingKyc, pendingDeposits, services, logs, needsReview, plansToReview, cryptoPending, heldWithdrawals] = await Promise.all([
     db.rpc('admin_dashboard_stats'),
     head('kyc_submissions', (q) => q.eq('status', 'pending')),
@@ -46,6 +52,7 @@ export default async function AdminPage() {
     ['Identity checks waiting', pendingKyc.count ?? 0, '/admin/users?filter=kyc', 'Review'],
     ['Deposits awaiting confirmation', pendingDeposits.count ?? 0, '/admin/transactions?category=wallet&status=pending', 'Look'],
     ['Data plans to price', plansToReview.count ?? 0, '/admin/pricing', 'Price'],
+    ['Provider problems (24h)', troubled?.length ?? 0, '/admin/routing', 'Look'],
   ];
 
   return (
@@ -59,6 +66,38 @@ export default async function AdminPage() {
           <Stat key={label} label={label} value={n} href={href} alert={n > 0} sub={n > 0 ? `${verb} now` : 'All clear'} />
         ))}
       </div>
+
+      {(balances2.items ?? []).length > 0 && (
+        <>
+          <h2>Balances we can see</h2>
+          <div className="card-grid">
+            {balances2.items!.map((b) => (
+              <Stat key={b.key} label={b.label} value={b.amount === null ? 'Unavailable' : formatNGN(b.amount)} alert={b.low}
+                sub={b.low ? `Low: top up now (alert level ${formatNGN(b.threshold ?? 0)})` : b.threshold ? `Alert below ${formatNGN(b.threshold)}` : 'No alert level set'} href="/admin/safety" />
+            ))}
+          </div>
+          {balances2.at && <p className="muted">Updated {formatDate(balances2.at)}. Providers without a readable balance are not listed: check their dashboards.</p>}
+        </>
+      )}
+
+      {(troubled ?? []).length > 0 && (
+        <>
+          <h2>Provider problems</h2>
+          <section className="card">
+            <ul className="rows flush">
+              {troubled!.map((p) => (
+                <li key={p.code} style={{ alignItems: 'flex-start' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <p className="rows-title" style={{ textTransform: 'none' }}>{p.name}</p>
+                    <p className="muted">{p.last_error}</p>
+                  </div>
+                  <span className="muted" style={{ whiteSpace: 'nowrap' }}>{formatDate(p.last_error_at!)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
 
       <h2>Customers</h2>
       <div className="card-grid">

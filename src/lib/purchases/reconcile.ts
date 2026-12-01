@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getAdapter } from './adapters';
 import { claimOrder, driveOrder, recordHealth, releaseOrder, settleSuccess } from './orchestrator';
 import { reconcileWithdrawalsDue } from '@/lib/withdrawals';
+import { refreshBalancesIfDue } from '@/lib/balances';
 
 const db = () => createAdminClient();
 const MAX_UNKNOWN_MIN = Number(process.env.PURCHASE_MAX_UNKNOWN_MIN ?? 30);
@@ -115,6 +116,8 @@ export async function reconcileDue(limit = 25) {
     try { await driveOrder(o.id); } catch (e) { console.error('drive stuck order', o.id, e); } finally { await releaseOrder(o.id); }
   }
   const withdrawals = await reconcileWithdrawalsDue(limit).catch((e) => { console.error('withdrawal reconcile', e); return null; });
+  await refreshBalancesIfDue().catch((e) => console.error('balance refresh', e));
+  await d.from('rate_limits').delete().lt('window_start', new Date(Date.now() - 86_400_000).toISOString()).then(() => null, () => null);
   await d.from('app_settings').upsert({ key: 'reconciler', value: { at: new Date().toISOString(), checked: due?.length ?? 0 }, updated_at: new Date().toISOString() }, { onConflict: 'key' }).then(() => null, () => null);
   return { checked: due?.length ?? 0, results, withdrawals };
 }

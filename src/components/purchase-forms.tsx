@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { postJson } from '@/lib/pin-client';
 
 type Network = 'mtn' | 'glo' | 'airtel' | '9mobile';
 const LABEL: Record<Network, string> = { mtn: 'MTN', glo: 'Glo', airtel: 'Airtel', '9mobile': '9mobile' };
@@ -85,15 +86,11 @@ export function StatusTracker({ order, summary, onDone, endpoint, doneLabel = 'M
 }
 
 export async function submitPurchase(body: Record<string, unknown>): Promise<{ order?: Order; error?: string; uncertain?: boolean }> {
-  try {
-    const res = await fetch('/api/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const json = await res.json().catch(() => ({}));
-    if (res.ok) return { order: { id: json.orderId, status: json.status === 'success' ? 'delivered' : json.status === 'failed' ? 'refunded' : 'processing' } };
-    return { error: json.error ?? 'Something went wrong. Try again.' };
-  } catch {
-    // The request may have reached us. The same idempotency key makes a retry safe.
-    return { error: "We couldn't confirm your order. Check your transactions, or tap Buy again: you will not be charged twice.", uncertain: true };
-  }
+  const r = await postJson<{ orderId?: string; status?: string }>('/api/purchases', body);
+  if (r.ok) return { order: { id: r.data.orderId!, status: r.data.status === 'success' ? 'delivered' : r.data.status === 'failed' ? 'refunded' : 'processing' } };
+  // The request may have reached us. The same idempotency key makes a retry safe.
+  if (r.data.networkError) return { error: "We couldn't confirm your order. Check your transactions, or tap Buy again: you will not be charged twice.", uncertain: true };
+  return { error: r.data.error ?? 'Something went wrong. Try again.' };
 }
 
 export function AirtimeForm({ networks, min, max, balance }: { networks: Network[]; min: number; max: number; balance: number }) {

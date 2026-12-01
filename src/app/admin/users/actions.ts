@@ -85,3 +85,16 @@ export async function reviewKyc(formData: FormData) {
   revalidatePath(at(id));
   back(at(id), 'notice', decision === 'approve' ? `Approved at level ${s.tier}.` : 'Rejected.');
 }
+
+/** For a customer locked out of their PIN who cannot use the self-service reset. They must set a new one before moving money. */
+export async function resetUserPin(formData: FormData) {
+  const { user } = await requireAdmin(['super_admin', 'support']);
+  const id = String(formData.get('id'));
+  const d = createAdminClient();
+  const { error } = await d.from('user_pins').delete().eq('user_id', id);
+  if (error) back(at(id), 'error', `Could not reset: ${error.message}`);
+  await d.from('notifications').insert({ user_id: id, type: 'security', title: 'Transaction PIN reset', body: 'Support reset your transaction PIN. Set a new one under Security before your next withdrawal or large purchase. If you did not ask for this, contact support now.' });
+  await logAdminAction({ adminId: user.id, action: 'user.pin_reset', targetTable: 'user_pins', targetId: id });
+  revalidatePath(at(id));
+  back(at(id), 'notice', 'PIN cleared. The customer has to set a new one.');
+}

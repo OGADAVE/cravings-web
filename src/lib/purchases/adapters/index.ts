@@ -20,4 +20,4 @@ export function getAdapter(code: string): PurchaseAdapter | null {
 
 /** Every integrated provider, whether or not its keys are set yet. For the admin screens. */
 export const listAdapters = () =>
-  ADAPTERS.map((a) => ({ code: a.code, label: a.label, supports: a.supports as PurchaseService[], configured: a.isConfigured(), senderIdSync: Boolean(a.senderIdSync) }));
+  ADAPTERS.map((a) => ({ code: a.code, label: a.label, supports: a.supports as PurchaseService[], configured: a.isConfigured(), senderIdSync: Boolean(a.senderIdSync), hasBalance: Boolean(a.getBalance) }));

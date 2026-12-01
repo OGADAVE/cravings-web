@@ -2,18 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { postJson } from '@/lib/pin-client';
 
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const units = (n: number, d: number) => n.toLocaleString('en-US', { maximumFractionDigits: Math.min(d, 8) });
 
 async function post<T>(url: string, body: unknown): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await res.json().catch(() => ({}));
-    return res.ok ? { ok: true, data: j as T } : { ok: false, error: j.error ?? 'Something went wrong.' };
-  } catch {
-    return { ok: false, error: 'Could not reach the server. Check your connection.' };
-  }
+  const r = await postJson<T>(url, body);
+  return r.ok ? { ok: true, data: r.data as T } : { ok: false, error: r.data.error ?? 'Something went wrong.' };
 }
 
 export type TradeAsset = { symbol: string; name: string; decimals: number; buyPrice: number | null; sellPrice: number | null; balance: number; canBuy: boolean; canSell: boolean };

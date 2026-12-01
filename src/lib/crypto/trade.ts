@@ -1,6 +1,7 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { CryptoError } from './errors';
+import { requirePin, securitySettings } from '@/lib/pin';
 import { unitPrices, type AssetRow } from './pricing';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -88,8 +89,9 @@ export async function createQuote(userId: string, input: { asset: string; side: 
   return { id: data.id, asset: asset.symbol, side: input.side, amountCrypto, amountNgn, feeNgn, totalNgn, rate, expiresAt };
 }
 
-export async function confirmQuote(userId: string, quoteId: string): Promise<string> {
+export async function confirmQuote(userId: string, quoteId: string, pin?: string | null): Promise<string> {
   await assertCanTrade(userId);
+  if ((await securitySettings()).tradesNeedPin) await requirePin(userId, pin);
   const d = createAdminClient();
   const { data: q } = await d.from('crypto_quotes').select('asset, side').eq('id', quoteId).eq('user_id', userId).maybeSingle();
   if (!q) throw new CryptoError('Quote not found. Get a new price.', 404);

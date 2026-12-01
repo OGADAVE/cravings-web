@@ -36,6 +36,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ] },
     ...(role === 'super_admin' ? [{ label: 'Administration', items: [
       { href: '/admin/team', label: 'Team', icon: 'shield' as const },
+      { href: '/admin/safety', label: 'Safety', icon: 'lock' as const },
       { href: '/admin/logs', label: 'Activity log', icon: 'list' as const },
     ] }] : []),
   ];

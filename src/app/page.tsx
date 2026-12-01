@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
+import { LegalLinks } from '@/components/legal-links';
 
 const offers = [
   ['Airtime and data', 'Top up any network in seconds, for yourself or anyone you choose.'],
@@ -72,6 +73,7 @@ export default function Home() {
       <footer className="foot">
         <Logo height={24} />
         <p>© {new Date().getFullYear()} Cravings</p>
+        <LegalLinks />
       </footer>
     </>
   );

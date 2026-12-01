@@ -164,3 +164,11 @@ export async function verifyTransfer(reference: string): Promise<TransferResult>
   }
   return { state: 'unknown', reason: String(r.json?.message ?? `HTTP ${r.status}`) };
 }
+
+/** Paystack's available balance in naira. Withdrawals fail if this runs out. */
+export async function paystackBalance(): Promise<{ amount: number; currency: string } | null> {
+  const r = await http(`${BASE}/balance`, { headers: authJson() }, 10_000);
+  if (r.kind !== 'response' || r.status !== 200 || !Array.isArray(r.json?.data)) return null;
+  const ngn = (r.json.data as any[]).find((b) => b.currency === 'NGN');
+  return ngn && Number.isFinite(Number(ngn.balance)) ? { amount: Number(ngn.balance) / 100, currency: 'NGN' } : null;
+}

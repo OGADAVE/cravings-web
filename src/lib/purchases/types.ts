@@ -80,6 +80,8 @@ export interface PurchaseAdapter {
   supports: PurchaseService[];
   /** True when the credentials this adapter needs are present in the environment. */
   isConfigured(): boolean;
+  /** Account balance, when the provider's API reports one. Absent when it does not. */
+  getBalance?(): Promise<{ amount: number; currency: string } | null>;
   /** True if the provider can report sender-name approvals (bulk SMS). */
   senderIdSync?: boolean;
   /** Unique reference for one attempt, in the format this provider expects. */

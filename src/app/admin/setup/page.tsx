@@ -132,7 +132,17 @@ export default async function SetupPage() {
     { label: 'Referral bonus', state: refSet.enabled ? 'ok' : 'warn', detail: refSet.enabled ? 'Programme is on.' : 'Programme is off. Optional: set the rules and switch it on.', href: '/admin/referrals' },
   ];
 
-  const all = [...foundation, ...payments, ...providerItems, ...serviceItems, ...other];
+  const { data: balRow } = await d.from('app_settings').select('value').eq('key', 'balances').maybeSingle();
+  const balAt = (balRow?.value as { at?: string } | undefined)?.at;
+  const balFresh = balAt && Date.now() - new Date(balAt).getTime() < 30 * 60_000;
+  const launch: Item[] = [
+    { label: 'Alert channel', state: set('ALERT_WEBHOOK_URL') ? 'ok' : 'warn', detail: set('ALERT_WEBHOOK_URL') ? 'Alerts for low balances and provider failures go to your Slack or Discord channel.' : 'Set ALERT_WEBHOOK_URL (a Slack or Discord incoming webhook) so you hear about low balances and provider failures without opening the dashboard.', href: '/admin/safety' },
+    { label: 'Balance tracking', state: balFresh ? 'ok' : 'warn', detail: balFresh ? `Last read ${formatDate(balAt!)}.` : 'No recent balance reading. It needs the background checker running and Paystack or provider keys set. Then set alert levels.', href: '/admin/safety' },
+    { label: 'Support contact', state: set('NEXT_PUBLIC_SUPPORT_EMAIL') || set('NEXT_PUBLIC_SUPPORT_WHATSAPP') ? 'ok' : 'todo', detail: 'Set NEXT_PUBLIC_SUPPORT_EMAIL and/or NEXT_PUBLIC_SUPPORT_WHATSAPP so the Support page shows how to reach you. Also NEXT_PUBLIC_COMPANY_NAME and NEXT_PUBLIC_COMPANY_ADDRESS for the legal pages.', href: '/support' },
+    { label: 'Email sending', state: 'warn', detail: "I cannot see this from here, so please check it yourself. Supabase's built-in email sender allows only a few emails an hour, which breaks sign-up confirmation and password reset once you have real users. Add your own SMTP under Authentication → SMTP, and put the link from the README in the email templates." },
+    { label: 'Terms and Privacy', state: 'warn', detail: 'These are plain-language starting templates, not legal advice. Have a Nigerian lawyer review and adapt them (and the regulatory position for wallets, crypto and betting funding) before taking public money.', href: '/terms' },
+  ];
+  const all = [...foundation, ...payments, ...providerItems, ...serviceItems, ...other, ...launch];
   const ready = all.filter((i) => i.state === 'ok').length;
 
   const section = (title: string, items: Item[]) => (
@@ -170,6 +180,7 @@ $$);`;
       {section('Providers', providerItems)}
       {section('Services', serviceItems)}
       {section('Crypto, withdrawals and referrals', other)}
+      {section('Safety and launch readiness', launch)}
 
       <h2>Addresses to paste into other dashboards</h2>
       <ul className="rows">

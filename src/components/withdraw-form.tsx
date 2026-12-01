@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { StatusTracker, type Order } from './purchase-forms';
+import { postJson } from '@/lib/pin-client';
 
 type Bank = { name: string; code: string };
 export type SavedAccount = { id: string; bank_code: string; bank_name: string; account_number: string; account_name: string };
@@ -10,13 +11,8 @@ type Verified = { accountName: string; bankName: string; token: string };
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 
 async function call<T>(url: string, body: unknown): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await res.json().catch(() => ({}));
-    return res.ok ? { ok: true, data: j as T } : { ok: false, error: j.error ?? 'Something went wrong.' };
-  } catch {
-    return { ok: false, error: 'Could not reach the server. Check your connection.' };
-  }
+  const r = await postJson<T>(url, body);
+  return r.ok ? { ok: true, data: r.data as T } : { ok: false, error: r.data.error ?? 'Something went wrong.' };
 }
 
 export function WithdrawForm({ banks, saved, min, max, fee, balance, remainingToday }: {

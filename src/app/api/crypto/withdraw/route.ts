@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { requestWithdrawal, withdrawalFee } from '@/lib/crypto/transfers';
 import { CryptoError } from '@/lib/crypto/errors';
+import { PinError } from '@/lib/pin';
 
-const schema = z.object({ asset: z.string().min(2).max(10), networkId: z.string().uuid(), amount: z.number().positive(), address: z.string().min(10).max(200), memo: z.string().max(100).optional(), previewOnly: z.boolean().optional() });
+const schema = z.object({ asset: z.string().min(2).max(10), networkId: z.string().uuid(), amount: z.number().positive(), address: z.string().min(10).max(200), memo: z.string().max(100).optional(), previewOnly: z.boolean().optional(), pin: z.string().max(8).optional() });
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -17,6 +18,7 @@ export async function POST(request: Request) {
     if (b.previewOnly) return NextResponse.json({ fee: await withdrawalFee(b.asset, b.networkId, b.amount) });
     return NextResponse.json({ id: await requestWithdrawal(user.id, b) }, { status: 202 });
   } catch (e) {
+    if (e instanceof PinError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
     if (e instanceof CryptoError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error('withdraw failed', e);
     return NextResponse.json({ error: 'Something went wrong. Check History before trying again.' }, { status: 500 });

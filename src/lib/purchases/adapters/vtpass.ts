@@ -133,6 +133,13 @@ export const vtpass: PurchaseAdapter = {
     return { state: 'error', reason: `Unrecognised requery code ${code || 'none'}` };
   },
 
+  async getBalance() {
+    // Their wallet balance endpoint; if the shape differs the reading is simply shown as unavailable.
+    const r = await http(`${base()}/balance`, { headers: getHeaders() }, 10_000);
+    const amount = r.kind === 'response' && r.status === 200 ? Number(r.json?.contents?.balance) : NaN;
+    return Number.isFinite(amount) ? { amount, currency: 'NGN' } : null;
+  },
+
   async verify(req: VerifyRequest): Promise<VerifyOutcome> {
     if (req.service !== 'electricity') return { state: 'unavailable', reason: 'VTpass does not verify this service' };
     const r = await http(`${base()}/merchant-verify`, {

@@ -4,6 +4,7 @@ import { newReference } from '@/lib/format';
 import { createRecipient, initiateTransfer, listBanks, resolveAccount, verifyTransfer } from '@/lib/paystack';
 import { signVerified, readVerified } from '@/lib/purchases/validation';
 import { InsufficientBalanceError } from '@/lib/purchases/errors';
+import { requirePin } from '@/lib/pin';
 
 /*
  * Withdrawals follow the same money rules as purchases:
@@ -143,7 +144,7 @@ async function submit(w: any) {
   }
 }
 
-export async function startWithdrawal(userId: string, i: { bankCode: string; accountNumber: string; amount: number; verification: string; idempotencyKey: string }) {
+export async function startWithdrawal(userId: string, i: { bankCode: string; accountNumber: string; amount: number; verification: string; idempotencyKey: string; pin?: string | null }) {
   const d = db();
   const existing = await d.from('bank_withdrawals').select('id, status').eq('user_id', userId).eq('idempotency_key', i.idempotencyKey).maybeSingle();
   if (existing.data) return { id: existing.data.id as string, status: existing.data.status as string };
@@ -157,6 +158,8 @@ export async function startWithdrawal(userId: string, i: { bankCode: string; acc
   const v = readVerified(i.verification);
   if (!v || v.userId !== userId || v.service !== 'withdrawal' || v.scope !== i.bankCode || v.account !== i.accountNumber) throw new WithdrawalError('Please verify the account again before withdrawing.');
   if (cfg.requireNameMatch && !namesMatch(profile.full_name, v.customerName)) throw new WithdrawalError('You can only withdraw to an account in your own name.', 403);
+
+  await requirePin(userId, i.pin); // before anything is created or charged
 
   const fee = withdrawalFee(cfg, i.amount);
   const saved = await d.from('saved_bank_accounts').select('recipient_code').eq('user_id', userId).eq('bank_code', i.bankCode).eq('account_number', i.accountNumber).maybeSingle();

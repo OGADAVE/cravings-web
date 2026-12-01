@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Icon, type IconName } from './icons';
 import { Logo } from './logo';
+import { PinHost } from './pin-host';
 
 export type NavItem = {
   href: string; label: string; icon: IconName;
@@ -51,6 +52,7 @@ export function AppShell({ home, badge, groups, footer, logoutAction, bottomNav,
 
   return (
     <div className="app">
+      <PinHost />
       <header className="app-top">
         <button type="button" className="menu-btn" onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open} aria-controls="app-menu">
           <Icon name="menu" />

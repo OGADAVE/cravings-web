@@ -3,6 +3,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { ensureWallet, postLedgerEntry } from '@/lib/ledger';
 import { newReference } from '@/lib/format';
 import { getAdapter } from './adapters';
+import { sendAlert } from '@/lib/alerts';
+import { requirePin, securitySettings } from '@/lib/pin';
 import { InsufficientBalanceError, PurchaseValidationError, ServiceUnavailableError } from './errors';
 import { buildQuote, type PurchaseInput } from './quote';
 import { selectCandidates, type Candidate } from './routing';
@@ -34,18 +36,23 @@ export async function claimOrder(orderId: string, seconds = 120): Promise<boolea
 }
 export const releaseOrder = (orderId: string) => db().from('vtu_orders').update({ lock_until: null }).eq('id', orderId);
 
-export async function recordHealth(providerCode: string, ok: boolean) {
+export async function recordHealth(providerCode: string, ok: boolean, reason?: string) {
   const d = db();
   if (ok) {
-    await d.from('providers').update({ consecutive_failures: 0, health_status: 'healthy', circuit_open_until: null }).eq('code', providerCode);
+    await d.from('providers').update({ consecutive_failures: 0, health_status: 'healthy', circuit_open_until: null, last_error: null }).eq('code', providerCode);
     return;
   }
   const { data } = await d.from('providers').select('consecutive_failures').eq('code', providerCode).maybeSingle();
   const failures = (data?.consecutive_failures ?? 0) + 1;
   await d.from('providers').update({
     consecutive_failures: failures,
+    last_error: reason ? reason.slice(0, 300) : null, last_error_at: new Date().toISOString(),
     ...(failures >= 3 ? { health_status: 'degraded', circuit_open_until: new Date(Date.now() + 5 * 60_000).toISOString() } : {}),
   }).eq('code', providerCode);
+  // Out of funds or rejected credentials need a human now, not at the next dashboard visit.
+  if (reason && /(insufficient|balance|fund|credit|auth|credential|api.?key|locked|suspended|whitelist)/i.test(reason)) {
+    await sendAlert(`fault:${providerCode}`, `${providerCode} reported a problem that needs you: "${reason.slice(0, 160)}". Orders are being routed to other providers where possible.`);
+  }
 }
 
 async function notify(userId: string, title: string, body: string) {
@@ -171,13 +178,13 @@ async function runAttempt(order: any, cand: Candidate, attemptNo: number): Promi
         status: 'unknown', provider_reference: result.providerReference ?? null, failure_reason: result.reason,
         response: result.raw ?? null, next_check_at: soon,
       }).eq('id', att.id);
-      if (/^No response/.test(result.reason)) await recordHealth(cand.providerCode, false);
+      if (/^No response/.test(result.reason)) await recordHealth(cand.providerCode, false, result.reason);
       return 'done'; // verify first. Never reroute while unknown.
     case 'failed': {
       await d.from('purchase_attempts').update({
         status: 'failed', failure_reason: result.reason, response: result.raw ?? null, resolved_at: new Date().toISOString(),
       }).eq('id', att.id);
-      if (result.providerFault) await recordHealth(cand.providerCode, false);
+      if (result.providerFault) await recordHealth(cand.providerCode, false, result.reason);
       if (!result.retryElsewhere) {
         await refundOrder(order.id, result.reason);
         return 'done';
@@ -233,7 +240,7 @@ export async function driveOrder(orderId: string): Promise<void> {
   }
 }
 
-export async function startPurchase(userId: string, input: PurchaseInput, idempotencyKey: string): Promise<{ orderId: string; status: string }> {
+export async function startPurchase(userId: string, input: PurchaseInput, idempotencyKey: string, pin?: string | null): Promise<{ orderId: string; status: string }> {
   const d = db();
 
   // Replay: same key from the same user returns the same order, never a second purchase.
@@ -245,6 +252,9 @@ export async function startPurchase(userId: string, input: PurchaseInput, idempo
   if (profile.is_suspended) throw new PurchaseValidationError('This account is suspended. Contact support.');
 
   const quote = await buildQuote(userId, input);
+
+  // Large purchases ask for the transaction PIN. Nothing has been charged or recorded yet, so a retry with the PIN is safe.
+  if (quote.price >= (await securitySettings()).purchaseThreshold) await requirePin(userId, pin);
 
   // Rule 1: no route, no charge.
   const routes = await selectCandidates({

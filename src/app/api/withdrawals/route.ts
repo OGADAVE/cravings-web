@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { startWithdrawal, WithdrawalError } from '@/lib/withdrawals';
+import { PinError } from '@/lib/pin';
 import { InsufficientBalanceError } from '@/lib/purchases/errors';
 
 export const maxDuration = 60; // the transfer call can take up to 25s
 
 const schema = z.object({
   bankCode: z.string().min(2).max(10), accountNumber: z.string().regex(/^\d{10}$/), amount: z.number().int().positive(),
-  verification: z.string().min(10), idempotencyKey: z.string().uuid(),
+  verification: z.string().min(10), idempotencyKey: z.string().uuid(), pin: z.string().max(8).optional(),
 });
 
 export async function POST(request: Request) {
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await startWithdrawal(user.id, parsed.data), { status: 202 });
   } catch (e) {
+    if (e instanceof PinError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
     if (e instanceof WithdrawalError) return NextResponse.json({ error: e.message }, { status: e.status });
     if (e instanceof InsufficientBalanceError) return NextResponse.json({ error: 'Your balance is too low for this amount plus the fee.' }, { status: 402 });
     console.error('withdrawal failed', e);
