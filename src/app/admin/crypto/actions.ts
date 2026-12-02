@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { unitPrices, type AssetRow } from '@/lib/crypto/pricing';
+import { NETWORK_PRESETS } from '@/lib/crypto/presets';
 import { back } from '../_lib';
 
 const PATH = '/admin/crypto';
@@ -162,4 +163,44 @@ export async function removeFee(formData: FormData) {
   await createAdminClient().from('crypto_fees').delete().eq('id', id);
   await logAdminAction({ adminId: user.id, action: 'crypto.fee_remove', targetTable: 'crypto_fees', targetId: id });
   done('Fee removed.');
+}
+
+/** One click: add a well-known network for a coin you have already added, with its address pattern and minimums filled in. */
+export async function addNetworkPreset(formData: FormData) {
+  const { user } = await requireAdmin(['super_admin']);
+  const preset = NETWORK_PRESETS.find((p) => p.id === String(formData.get('preset')));
+  if (!preset) back(PATH, 'error', 'Choose a network.');
+  const d = createAdminClient();
+  const { data: asset } = await d.from('crypto_assets').select('symbol').eq('symbol', preset.asset).maybeSingle();
+  if (!asset) back(PATH, 'error', `Add ${preset.asset} first.`);
+  const minRaw = String(formData.get('min_amount') ?? '').trim();
+  const min = minRaw === '' ? preset.min : Number(minRaw);
+  if (!(min >= 0)) back(PATH, 'error', 'The smallest amount must be 0 or more.');
+  const row = { asset_symbol: preset.asset, code: preset.code, name: preset.name, confirmations: preset.confirmations, min_amount: min, requires_memo: false, address_regex: preset.regex, is_enabled: flag(formData, 'is_enabled') };
+  const { error } = await d.from('crypto_networks').upsert(row, { onConflict: 'asset_symbol,code' });
+  if (error) back(PATH, 'error', `Could not save: ${error.message}`);
+  await logAdminAction({ adminId: user.id, action: 'crypto.network_preset', targetTable: 'crypto_networks', targetId: preset.id, after: row });
+  done(`${preset.asset} on ${preset.name} added. Next, add the deposit address customers will send to.`);
+}
+
+/** Open or close crypto for customers, and choose the verification tier it needs. */
+export async function saveCryptoService(formData: FormData) {
+  const { user } = await requireAdmin(['super_admin']);
+  const d = createAdminClient();
+  const enabled = formData.get('enabled') === 'on';
+  const tier = Number(formData.get('minTier'));
+  if (!Number.isInteger(tier) || tier < 0 || tier > 2) back(PATH, 'error', 'The verification tier must be 0, 1 or 2.');
+
+  if (enabled) {
+    const { data: live } = await d.from('crypto_assets').select('*').eq('is_enabled', true);
+    let priced = 0;
+    for (const a of live ?? []) { try { await unitPrices(a as unknown as AssetRow); priced += 1; } catch { /* not usable yet */ } }
+    if (priced === 0) back(PATH, 'error', 'Cannot open crypto yet: no listed coin has a valid price. Add USDT with your rates first.');
+  }
+  const { data: before } = await d.from('services').select('is_enabled, min_kyc_tier').eq('code', 'crypto').maybeSingle();
+  const { error } = await d.from('services').update({ is_enabled: enabled, min_kyc_tier: tier, updated_by: user.id }).eq('code', 'crypto');
+  if (error) back(PATH, 'error', `Could not save: ${error.message}`);
+  await logAdminAction({ adminId: user.id, action: 'crypto.service', targetTable: 'services', targetId: 'crypto', before, after: { enabled, tier } });
+  revalidatePath('/admin'); revalidatePath('/dashboard');
+  done(enabled ? 'Crypto is now open to customers.' : 'Crypto is switched off.');
 }
